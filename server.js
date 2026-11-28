@@ -533,6 +533,8 @@ wss.on("connection", (ws, req) => {
   ws.clientIp = ip;
   ws.role = "unknown";
 
+  send(ws, { type: "bar_name_changed", name: BAR_NAME });
+
   ws.on("message", (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
@@ -843,7 +845,7 @@ function handleMessage(ws, msg, ip) {
       }
       break;
     }
- 
+
     case "master_mark_paid": {
       if (ws.role !== "master") return;
       const p = game.players.find(pl => pl.id === msg.playerId);
@@ -2048,3 +2050,6 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`║  📱  Player:  /                            ║`);
   console.log("╚════════════════════════════════════════════╝");
 });
+```[cite: 7]
+
+Sube este `server.js` a tu repositorio/Render y, al abrir `player.html`, ya recibirá el nombre configurado en **Config** desde el primer segundo en la pantalla de login.
