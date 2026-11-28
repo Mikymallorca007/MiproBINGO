@@ -2050,6 +2050,3 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`║  📱  Player:  /                            ║`);
   console.log("╚════════════════════════════════════════════╝");
 });
-```[cite: 7]
-
-Sube este `server.js` a tu repositorio/Render y, al abrir `player.html`, ya recibirá el nombre configurado en **Config** desde el primer segundo en la pantalla de login.
