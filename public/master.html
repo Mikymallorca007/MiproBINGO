@@ -19,7 +19,7 @@
     min-height: 100vh; padding: 24px;
     background: radial-gradient(circle at 50% 30%, #1e3a5f 0%, #0f1a2e 70%);
   }
-  
+
   /* FIX: Añadida clase para proteger el emoji del gradiente */
   .emoji-fix {
     -webkit-text-fill-color: initial !important;
@@ -970,6 +970,7 @@
       </div>
     </div>
 
+
     <div class="card">
       <h3>🎱 Ball History</h3>
       <div style="font-size:0.9rem; color:#90a4c4; margin-bottom:12px;">
@@ -1624,7 +1625,6 @@ function updateBarName(name) {
   if (!name) return;
   const brand = $("masterBarName");
   if (brand) {
-    // AQUI ESTA EL CAMBIO PARA QUE NO SE ROMPA EL EMOJI
     brand.innerHTML = `<span class="emoji-fix">🎱</span> ` + name.toUpperCase();
   }
   document.title = "🎱 " + name + " — Master";
@@ -1652,8 +1652,6 @@ function updateState(newState) {
   $("statPending").textContent = state.pendingCount ?? 0;
   $("statRound").textContent = state.round ? `#${state.round.number} ${state.round.type}` : "—";
   $("statCarry").textContent = `€${(state.carryOver || 0).toFixed(2)}`;
-
-
 
   const pendingCount = state.pendingCount || 0;
   const badge = $("queueBadge");
@@ -2895,151 +2893,379 @@ function renderPendingClaims() {
         </div>
       </div>
     `;
-  }).
-
-  // Aquí faltaba cerrar el .map() y el .join()
-  join("");
+  }).join("");
 }
 
 function resolvePendingClaim(playerId, valid) {
-  // Esta función es llamada por los botones del HTML generado arriba
-  if (!pendingClaimsData) return;
-  
-  const claimer = pendingClaimsData.claimers.find(c => c.playerId === playerId);
-  if (!claimer) return;
-
   ws.send(JSON.stringify({
-    type: "master_resolve_pending_claim",
-    claim: pendingClaimsData.claim,
-    playerId: playerId,
-    valid: valid
+    type: "master_resolve_claim",
+    playerId,
+    valid
   }));
-
-  claimer.resolved = valid;
-  renderPendingClaims();
 }
 
 function renderClaimWindowResults(msg) {
-  if (!msg) return;
+  const container = $("roundResults");
+  const html = `
+    <div class="result-card">
+      <div class="title">🎉 ${msg.claim.toUpperCase()} RESULT</div>
+      ${msg.winners.map(w => `
+        <div class="winner-line">
+          <span>🏆 ${esc(w.playerName)}</span>
+          <span class="winner-amount">€${w.amount.toFixed(2)}</span>
+        </div>
+      `).join("")}
+      ${msg.invalidClaimers && msg.invalidClaimers.length > 0 ? `
+        <div style="margin-top:10px; padding-top:10px; border-top:1px solid #8b2c2c; font-size:0.85rem; color:#ef9a9a;">
+          ❌ Invalid claims: ${msg.invalidClaimers.map(p => esc(p.name)).join(", ")}
+        </div>
+      ` : ""}
+      ${msg.houseExtra > 0 ? `
+        <div class="house-extra">
+          <span>🏠 Bar keeps (rounding)</span>
+          <span>€${msg.houseExtra.toFixed(2)}</span>
+        </div>
+      ` : ""}
+      <div style="margin-top:10px; font-size:0.85rem; color:#90a4c4;">
+        Total prize: €${msg.totalPrize.toFixed(2)} · Paid: €${msg.totalPaid.toFixed(2)}
+      </div>
+    </div>
+  `;
+  container.innerHTML = html + container.innerHTML;
+
+  if (msg.claim === "bingo") playBingoMaster();
+  else if (msg.claim === "line") playLineaMaster();
 }
 
 function showClaimAlert(msg) {
-  // Función de relleno para evitar errores si se llama
+  currentClaims.push(msg);
+  refreshClaimAlerts();
 }
 
 function refreshClaimAlerts() {
   const container = $("claimAlerts");
   if (!container) return;
+
+  const mode = state?.config?.options?.prizeMode || "first";
+
+  if (mode === "share") {
+    const bigBanner = $("bigClaimBanner");
+    if (bigBanner) bigBanner.style.display = "none";
+    container.innerHTML = "";
+
+    const gameTab = document.querySelector('.tab[data-tab="game"]');
+    if (gameTab) {
+      if (pendingClaimsData) gameTab.classList.add("claim-alert");
+      else gameTab.classList.remove("claim-alert");
+    }
+    return;
+  }
+
+  const bigBanner = $("bigClaimBanner");
+  if (bigBanner) {
+    if (currentClaims.length > 0) {
+      const c = currentClaims[0];
+      $("bigClaimType").textContent = c.claim.toUpperCase();
+      $("bigClaimPlayer").textContent = c.playerName;
+      bigBanner.style.display = "block";
+    } else {
+      bigBanner.style.display = "none";
+    }
+  }
+
+  const gameTab = document.querySelector('.tab[data-tab="game"]');
+  if (gameTab) {
+    if (currentClaims.length > 0) gameTab.classList.add("claim-alert");
+    else gameTab.classList.remove("claim-alert");
+  }
+
+  if (currentClaims.length === 0) {
+    container.innerHTML = "";
+    return;
+  }
+
+  container.innerHTML = currentClaims.map((c, i) => {
+    return `
+      <div class="claim-alert">
+        <div class="claim-type">🔔 ${c.claim.toUpperCase()} claim</div>
+        <div class="claim-name">${esc(c.playerName)}</div>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-success" onclick="validateClaim('${c.claim}','${c.playerId}',${i})">✅ Validate</button>
+          <button class="btn btn-danger" onclick="rejectClaimAlert(${i})">❌ Reject</button>
+        </div>
+      </div>
+    `;
+  }).join("");
 }
+
+function validateClaim(claim, playerId, idx) {
+  ws.send(JSON.stringify({ type: "master_resolve_claim", playerId, valid: true }));
+}
+
+function rejectClaimAlert(idx) {
+  const c = currentClaims[idx];
+  if (!c) return;
+  ws.send(JSON.stringify({ type: "master_resolve_claim", playerId: c.playerId, valid: false }));
+}
+
+document.querySelectorAll("[data-demo]").forEach(b => {
+  b.onclick = () => {
+    ws.send(JSON.stringify({ type: "master_start_demo", scenario: b.dataset.demo, options: {} }));
+    toast("🤖 Bots started", b.dataset.demo, "warn");
+  };
+});
+$("btnStopDemo").onclick = () => ws.send(JSON.stringify({ type: "master_stop_demo" }));
 
 function renderLog() {
   const list = $("logList");
-  if (!list || !state?.log) return;
-  
-  list.innerHTML = state.log.slice(-100).map(l => {
-    const cls = l.level === "error" ? "error" : (l.level === "success" ? "success" : "");
-    const time = new Date(l.time).toLocaleTimeString();
-    return `<div class="log-line ${cls}"><span class="time">${time}</span><span class="type">${l.type || "INFO"}</span>${esc(l.message)}</div>`;
+  if (!state || !state.log) return;
+  const lines = state.log.slice().reverse().map(l => {
+    const t = new Date(l.time).toLocaleTimeString();
+    const cls = l.type.includes("fail") || l.type.includes("ban") || l.type.includes("rejected")
+      ? "error"
+      : (l.type.includes("validated") || l.type.includes("approved") ? "success" : "");
+    return `<div class="log-line ${cls}"><span class="time">${t}</span><span class="type">${l.type}</span>${extraLogInfo(l)}</div>`;
   }).join("");
-  
-  list.scrollTop = list.scrollHeight;
+  list.innerHTML = lines || '<div class="empty">No events yet</div>';
 }
 
-function toast(title, body, type = "info", duration = 5000) {
-  const container = $("toasts");
-  if (!container) return;
+function extraLogInfo(l) {
+  const { time, type, ...rest } = l;
+  const keys = Object.keys(rest);
+  if (keys.length === 0) return "";
+  return keys.map(k => `<span style="color:#90a4c4">${k}=</span><span style="color:#e8eef7">${esc(JSON.stringify(rest[k]))}</span>`).join(" ");
+}
 
+async function loadQR() {
+  try {
+    const res = await fetch("/qr");
+    const data = await res.json();
+    $("qrImg").src = data.qr;
+    $("sessionUrl").textContent = data.url;
+  } catch (e) {}
+}
+
+$("btnRegenerate").onclick = async () => {
+  const ok = await confirmDialog({
+    icon: "🎲",
+    title: "Regenerate Code",
+    message: "¿Generar un código de sesión nuevo? El código actual dejará de funcionar.",
+    yesText: "Sí, generar",
+    noText: "Cancelar",
+    danger: true
+  });
+  if (!ok) return;
+  ws.send(JSON.stringify({ type: "generate_new_session" }));
+};
+
+$("btnSetCustomCode").onclick = async () => {
+  const current = state?.sessionCode || "123456";
+  const input = await promptDialog({
+    icon: "✏️",
+    title: "Set Custom Code",
+    message: "Introduce el nuevo código de sesión (letras y números, sin límite):",
+    defaultValue: current,
+    placeholder: "Ej: ALDEA7 o 123",
+    yesText: "Guardar",
+    noText: "Cancelar"
+  });
+  if (!input) return;
+  const clean = String(input).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!clean) {
+    toast("⚠️ Código inválido", "El código no puede estar vacío", "error");
+    return;
+  }
+  ws.send(JSON.stringify({ type: "master_set_session_code", code: clean }));
+  toast("✏️ Setting code...", clean, "info");
+};
+
+$("btnReloadQR").onclick = loadQR;
+
+function toast(title, body, type = "", duration = 5000) {
+  const c = $("toasts");
   const el = document.createElement("div");
   el.className = "toast " + type;
-  el.innerHTML = `<div class="toast-title">${title}</div><div class="toast-body">${body || ""}</div>`;
-  container.appendChild(el);
-
+  el.innerHTML = `<div class="toast-title">${esc(title)}</div><div class="toast-body">${esc(body)}</div>`;
+  c.appendChild(el);
   setTimeout(() => {
-    el.style.animation = "slideIn 0.3s ease-out reverse";
-    setTimeout(() => el.remove(), 300);
+    el.style.transition = "opacity 0.3s, transform 0.3s";
+    el.style.opacity = "0";
+    el.style.transform = "translateX(120%)";
+    setTimeout(() => el.remove(), 400);
   }, duration);
 }
 
-function esc(str) {
-  if (str === null || str === undefined) return "";
-  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
 }
 
-function loadQR() {
-  const img = $("qrImg");
-  if (!img || !state) return;
-  
-  const url = state.publicUrl || window.location.origin;
-  const code = state.sessionCode || "123456";
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(url + "/?code=" + code)}`;
-  
-  const urlEl = $("sessionUrl");
-  if (urlEl) urlEl.textContent = url + "/?code=" + code;
-}
+function confirmDialog({ icon = "❓", title = "Confirm", message = "", yesText = "Aceptar", noText = "Cancelar", danger = false } = {}) {
+  return new Promise((resolve) => {
+    const overlay = $("abModalOverlay");
+    $("abModalIcon").textContent = icon;
+    $("abModalTitle").textContent = title;
+    $("abModalMessage").textContent = message;
+    $("abModalInput").style.display = "none";
 
-function requestWakeLock() {
-  // Función de relleno para el wake lock
-}
+    const yesBtn = $("abModalYes");
+    const noBtn = $("abModalNo");
+    yesBtn.textContent = yesText;
+    noBtn.textContent = noText;
+    yesBtn.className = "ab-modal-yes" + (danger ? " danger" : "");
+    $("abModalButtons").className = "ab-modal-buttons";
 
-// DIALOGS
-let abModalResolve = null;
+    const newYes = yesBtn.cloneNode(true);
+    const newNo = noBtn.cloneNode(true);
+    yesBtn.parentNode.replaceChild(newYes, yesBtn);
+    noBtn.parentNode.replaceChild(newNo, noBtn);
 
-function openModal({ icon, title, message, defaultValue = null, placeholder = "", yesText = "Aceptar", noText = "Cancelar", danger = false, showInput = false }) {
-  return new Promise(resolve => {
-    abModalResolve = resolve;
-    $("abModalIcon").textContent = icon || "❓";
-    $("abModalTitle").textContent = title || "Confirmar";
-    $("abModalMessage").innerHTML = message || "";
-    
-    const input = $("abModalInput");
-    if (showInput) {
-      input.style.display = "block";
-      input.value = defaultValue || "";
-      input.placeholder = placeholder;
-    } else {
-      input.style.display = "none";
-    }
+    const cleanup = () => {
+      overlay.classList.remove("active");
+    };
 
-    const btnYes = $("abModalYes");
-    btnYes.textContent = yesText;
-    btnYes.className = "ab-modal-yes" + (danger ? " danger" : "");
-    
-    $("abModalNo").textContent = noText;
-    $("abModalOverlay").classList.add("active");
-    
-    setTimeout(() => {
-      if (showInput) input.focus();
-    }, 100);
+    newYes.onclick = () => { cleanup(); resolve(true); };
+    newNo.onclick = () => { cleanup(); resolve(false); };
+
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        cleanup();
+        document.removeEventListener("keydown", onKey);
+        resolve(false);
+      } else if (e.key === "Enter") {
+        cleanup();
+        document.removeEventListener("keydown", onKey);
+        resolve(true);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+
+    overlay.classList.add("active");
+    setTimeout(() => newYes.focus(), 100);
   });
 }
 
-function closeModal(result) {
-  $("abModalOverlay").classList.remove("active");
-  if (abModalResolve) {
-    abModalResolve(result);
-    abModalResolve = null;
+function promptDialog({ icon = "✏️", title = "Enter value", message = "", defaultValue = "", placeholder = "", yesText = "Aceptar", noText = "Cancelar" } = {}) {
+  return new Promise((resolve) => {
+    const overlay = $("abModalOverlay");
+    $("abModalIcon").textContent = icon;
+    $("abModalTitle").textContent = title;
+    $("abModalMessage").textContent = message;
+
+    const input = $("abModalInput");
+    input.style.display = "block";
+    input.value = defaultValue;
+    input.placeholder = placeholder || "";
+
+    const yesBtn = $("abModalYes");
+    const noBtn = $("abModalNo");
+    yesBtn.textContent = yesText;
+    noBtn.textContent = noText;
+    yesBtn.className = "ab-modal-yes";
+    $("abModalButtons").className = "ab-modal-buttons";
+
+    const newYes = yesBtn.cloneNode(true);
+    const newNo = noBtn.cloneNode(true);
+    yesBtn.parentNode.replaceChild(newYes, yesBtn);
+    noBtn.parentNode.replaceChild(newNo, noBtn);
+
+    const cleanup = () => {
+      overlay.classList.remove("active");
+      document.removeEventListener("keydown", onKey);
+    };
+
+    newYes.onclick = () => {
+      const val = input.value;
+      cleanup();
+      resolve(val);
+    };
+    newNo.onclick = () => { cleanup(); resolve(null); };
+
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        cleanup();
+        resolve(null);
+      } else if (e.key === "Enter") {
+        const val = input.value;
+        cleanup();
+        resolve(val);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+
+    overlay.classList.add("active");
+    setTimeout(() => input.focus(), 100);
+  });
+}
+
+let wakeLock = null;
+let wakeLockSupported = "wakeLock" in navigator;
+
+async function requestWakeLock() {
+  if (!wakeLockSupported) return false;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    $("wakeLockIndicator").classList.add("active");
+    wakeLock.addEventListener("release", () => {
+      $("wakeLockIndicator").classList.remove("active");
+    });
+    return true;
+  } catch (e) {
+    return false;
   }
 }
 
-$("abModalYes").onclick = () => {
-  const input = $("abModalInput");
-  closeModal(input.style.display === "block" ? input.value : true);
+async function releaseWakeLock() {
+  if (wakeLock) {
+    try { await wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+  }
+  $("wakeLockIndicator").classList.remove("active");
+}
+
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible" && wakeLock === null) {
+    if (app.classList.contains("active")) {
+      await requestWakeLock();
+    }
+  }
+});
+
+$("btnSaveBarName").onclick = () => {
+  const name = ($("barNameInput").value || "").trim();
+  if (!name) return toast("⚠️ Nombre vacío", "Escribe un nombre", "warn");
+  ws.send(JSON.stringify({ type: "master_set_bar_name", name }));
 };
 
-$("abModalNo").onclick = () => closeModal(false);
+setupSliders();
 
-function confirmDialog(opts) {
-  return openModal({ ...opts, showInput: false });
-}
 
-function promptDialog(opts) {
-  return openModal({ ...opts, showInput: true });
-}
+// === CUPO DE JUGADORES (NUEVO) ===
+(function() {
+  const input = document.getElementById("maxPlayersInput");
+  const btn = document.getElementById("btnSetMaxPlayers");
+  const status = document.getElementById("maxPlayersStatus");
+  if (!input || !btn) return;
 
-// FIX: Ejecutar setupSliders al cargar
-window.addEventListener("DOMContentLoaded", () => {
-  setupSliders();
-});
+  btn.addEventListener("click", function() {
+    const n = Math.max(2, Math.min(50, Number(input.value) || 15));
+    input.value = n;
+    if (typeof ws !== "undefined" && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "master_set_max_players", maxPlayers: n }));
+      if (status) {
+        status.textContent = "✅ Cupo aplicado: " + n;
+        setTimeout(() => { status.textContent = ""; }, 2500);
+      }
+    } else if (status) {
+      status.textContent = "⚠️ Sin conexión";
+    }
+  });
+
+  input.addEventListener("keydown", function(e) {
+    if (e.key === "Enter") btn.click();
+  });
+})();
 </script>
 </body>
 </html>
