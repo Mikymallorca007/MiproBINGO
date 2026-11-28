@@ -1623,9 +1623,14 @@ function playClaimSound() {
 
 function updateBarName(name) {
   if (!name) return;
+  const upper = String(name).toUpperCase();
   const brand = $("masterBarName");
   if (brand) {
-    brand.innerHTML = `<span class="emoji-fix">🎱</span> ` + name.toUpperCase();
+    brand.innerHTML = `<span class="emoji-fix">🎱</span> ` + upper;
+  }
+  const loginTitle = document.querySelector(".login-screen h1");
+  if (loginTitle) {
+    loginTitle.innerHTML = `<span class="emoji-fix">🎱</span> ` + upper;
   }
   document.title = "🎱 " + name + " — Master";
 }
