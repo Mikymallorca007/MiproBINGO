@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#0f1a2e" />
-<title>🎱 Aldea Bella Bingo</title>
+<title>🎱 Bingo</title>
 <script src="i18n.js"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -1366,7 +1366,7 @@
 <a href="/master" class="master-link">👑 MASTER</a>
   <div class="login-hero">
     <div class="dice">🎱</div>
-    <h1 id="loginBarName">ALDEA BELLA</h1>
+    <h1 id="loginBarName">BINGO</h1>
     <div class="sub" data-i18n="login.sub">Bingo Night</div>
   </div>
   <div class="field">
@@ -1457,7 +1457,7 @@
 <div class="screen" id="screen-ready-wait">
   <div class="ready-wait-screen">
     <div class="ready-wait-header">
-      <div class="bar-name" data-bar-name>🎱 ALDEA BELLA</div>
+      <div class="bar-name" data-bar-name>🎱 BINGO</div>
       <button id="btnLeaveFromReadyWait" style="
         background: rgba(198, 40, 40, 0.85);
         color: #fff;
@@ -1499,7 +1499,7 @@
 <div class="screen" id="screen-game">
   <div class="game-header">
     <div>
-      <div class="bar-name" data-bar-name>🎱 ALDEA BELLA</div>
+      <div class="bar-name" data-bar-name>🎱 BINGO</div>
       <div class="player-name-row">
         <span class="player-name" id="gamePlayerName">—</span>
         <span class="game-stat" id="gameStatTimer" style="display:none;">⏱️ <b id="roundTimer">00:00</b></span>
@@ -1728,13 +1728,21 @@ function iconBingoHtml(extraClass = "") {
 
 function updateBarName(name) {
   if (!name) return;
+  const cleanName = String(name).trim();
+  if (!cleanName) return;
+  try { localStorage.setItem("ab_barName", cleanName); } catch (e) {}
   const loginBarName = $("loginBarName");
-  if (loginBarName) loginBarName.textContent = name.toUpperCase();
+  if (loginBarName) loginBarName.textContent = cleanName.toUpperCase();
   document.querySelectorAll("[data-bar-name]").forEach(el => {
-    el.textContent = "🍺 " + name.toUpperCase();
+    el.textContent = "🍺 " + cleanName.toUpperCase();
   });
-  document.title = "🎱 " + name + " Bingo";
+  document.title = "🎱 " + cleanName + " Bingo";
 }
+
+try {
+  const cachedBarName = localStorage.getItem("ab_barName");
+  if (cachedBarName) updateBarName(cachedBarName);
+} catch (e) {}
 
 let soundConfig = {
   enabled: true,
@@ -1857,6 +1865,7 @@ let waitingRoomState = {
 let countdownInterval = null;
 
 let joinedSuccessfully = false;
+let joinRequested = false;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
 let reconnecting = false;
@@ -1895,7 +1904,6 @@ window.__calledNumbers = new Set();
 function showScreen(name) {
   if (name === "login") {
     const hasResidualState =
-      (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) ||
       joinedSuccessfully ||
       myCard !== null ||
       (myCards && myCards.length > 0) ||
@@ -1963,21 +1971,32 @@ function doJoin() {
   }
   myCode = code;
   myName = name;
+  joinRequested = true;
   $("loginError").textContent = "";
-  connectWS();
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "player_join", code: myCode, name: myName }));
+    return;
+  }
+  connectWS(true);
 }
 
-function connectWS() {
+function connectPassiveWS() {
+  connectWS(false);
+}
+
+function connectWS(shouldJoin = true) {
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     try { ws.close(); } catch (e) {}
   }
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const wsUrl = `${proto}://${location.host}`;
-  $("loginError").textContent = t("login.connecting");
+  if (shouldJoin) $("loginError").textContent = t("login.connecting");
   try {
     ws = new WebSocket(wsUrl);
   } catch (e) {
-    $("loginError").innerHTML = "Error creando WebSocket: " + e.message + "<br><small>Abre https://" + location.hostname + ":3000 en otra pestaña y acepta el certificado</small>";
+    if (shouldJoin) {
+      $("loginError").innerHTML = "Error creando WebSocket: " + e.message + "<br><small>Abre https://" + location.hostname + ":3000 en otra pestaña y acepta el certificado</small>";
+    }
     return;
   }
   ws.onopen = () => {
@@ -1986,7 +2005,9 @@ function connectWS() {
     reconnecting = false;
     wsLastMessageAt = Date.now();
     hideReconnectBanner();
-    ws.send(JSON.stringify({ type: "player_join", code: myCode, name: myName }));
+    if (shouldJoin || joinRequested || joinedSuccessfully) {
+      ws.send(JSON.stringify({ type: "player_join", code: myCode, name: myName }));
+    }
   };
   ws.onmessage = e => {
     wsLastMessageAt = Date.now();
@@ -1994,7 +2015,13 @@ function connectWS() {
   };
   ws.onclose = () => {
     if (!joinedSuccessfully) {
-      $("loginError").innerHTML = "No conecta.<br><small>1) ¿Aceptaste el certificado en https://" + location.hostname + ":3000?<br>2) ¿Código correcto? (" + myCode + ")</small>";
+      if (joinRequested) {
+        $("loginError").innerHTML = "No conecta.<br><small>1) ¿Aceptaste el certificado en https://" + location.hostname + ":3000?<br>2) ¿Código correcto? (" + myCode + ")</small>";
+      } else {
+        setTimeout(() => {
+          if (!joinedSuccessfully && !joinRequested) connectPassiveWS();
+        }, 3000);
+      }
     } else {
       if (!reconnecting) {
         reconnecting = true;
@@ -2003,12 +2030,14 @@ function connectWS() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => {
         reconnectAttempts++;
-        connectWS();
+        connectWS(true);
       }, 1000);
     }
   };
   ws.onerror = () => {
-    $("loginError").innerHTML = "Error de WebSocket.<br><small>En el móvil abre primero https://" + location.hostname + ":3000 y acepta el certificado</small>";
+    if (shouldJoin || joinRequested) {
+      $("loginError").innerHTML = "Error de WebSocket.<br><small>En el móvil abre primero https://" + location.hostname + ":3000 y acepta el certificado</small>";
+    }
   };
 }
 
@@ -2160,13 +2189,19 @@ function renderBallsRow() {
 }
 
 function handleMessage(msg) {
+  if (msg && msg.barName) {
+    updateBarName(msg.barName);
+  } else if (msg && msg.state && msg.state.barName) {
+    updateBarName(msg.state.barName);
+  }
+
   switch (msg.type) {
 
     case "join_error":
       joinedSuccessfully = false;
+      joinRequested = false;
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       $("loginError").textContent = "❌ " + msg.message;
-      if (ws) { try { ws.close(); } catch (e) {} }
       showScreen("login");
       break;
 
@@ -2180,7 +2215,9 @@ function handleMessage(msg) {
     case "player_waiting":
       sessionStorage.removeItem("ab_reloaded_on_login");
       joinedSuccessfully = true;
+      joinRequested = false;
       reconnectAttempts = 0;
+      if (msg.barName) updateBarName(msg.barName);
       showScreen("waiting");
       $("waitingName").textContent = myName;
       $("waitingCode").textContent = myCode;
@@ -2190,6 +2227,7 @@ function handleMessage(msg) {
     case "player_reconnected":
       sessionStorage.removeItem("ab_reloaded_on_login");
       joinedSuccessfully = true;
+      joinRequested = false;
       reconnectAttempts = 0;
       if (msg.barName) updateBarName(msg.barName);
       myName = msg.name;
@@ -2290,6 +2328,7 @@ function handleMessage(msg) {
 
     case "waiting_room_state":
       unattendedMode = msg.unattendedMode || "off";
+      if (msg.barName) updateBarName(msg.barName);
       waitingRoomState.ready = msg.ready || 0;
       waitingRoomState.total = msg.total || 0;
       waitingRoomState.countdownActive = !!msg.countdownActive;
@@ -2298,7 +2337,7 @@ function handleMessage(msg) {
       waitingRoomState.iAmReady = (msg.players || []).some(p =>
         p.name && p.name.toUpperCase() === myName.toUpperCase() && p.ready
       );
-      if (unattendedMode === "free") {
+      if (unattendedMode === "free" && joinedSuccessfully) {
         const activeScreen = document.querySelector(".screen.active");
         const activeId = activeScreen ? activeScreen.id : "";
         if (activeId !== "screen-game" && activeId !== "screen-round-end" && activeId !== "screen-waiting-room") {
@@ -2470,6 +2509,8 @@ function handleMessage(msg) {
       break;
 
     case "you_approved":
+      joinedSuccessfully = true;
+      joinRequested = false;
       if (msg.sounds) soundConfig = { ...soundConfig, ...msg.sounds };
       if (msg.unattendedMode) unattendedMode = msg.unattendedMode;
       if (msg.barName) updateBarName(msg.barName);
@@ -2489,6 +2530,7 @@ function handleMessage(msg) {
 
     case "you_rejected":
       joinedSuccessfully = false;
+      joinRequested = false;
       stopWaitingTimer();
       $("kickedIcon").textContent = "❌";
       $("kickedTitle").textContent = t("kicked.rejected_title");
@@ -2501,6 +2543,7 @@ function handleMessage(msg) {
 
     case "you_kicked":
       joinedSuccessfully = false;
+      joinRequested = false;
       stopWaitingTimer();
       $("kickedIcon").textContent = "🚪";
       $("kickedTitle").textContent = t("kicked.kicked_title");
@@ -2510,6 +2553,7 @@ function handleMessage(msg) {
 
     case "you_banned":
       joinedSuccessfully = false;
+      joinRequested = false;
       stopWaitingTimer();
       $("kickedIcon").textContent = "🚫";
       $("kickedTitle").textContent = t("kicked.banned_title");
@@ -3966,7 +4010,7 @@ document.addEventListener("visibilitychange", async () => {
         if (reconnectTimer) clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => {
           reconnectAttempts++;
-          connectWS();
+          connectWS(true);
         }, 500);
       }
     }
@@ -3986,10 +4030,13 @@ function leaveGame() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  connectPassiveWS();
+
   const btnBackToLogin = $("btnBackToLogin");
   if (btnBackToLogin) {
     btnBackToLogin.onclick = () => {
       joinedSuccessfully = false;
+      joinRequested = false;
       if (ws) { try { ws.close(); } catch (e) {} }
       sessionStorage.removeItem("ab_reloaded_on_login");
       location.reload();
@@ -4075,36 +4122,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const iconBingoInit = $("iconBingo");
   if (iconBingoInit) iconBingoInit.innerHTML = iconBingoHtml();
 });
-
-
-// === RECONEXIÓN AUTOMÁTICA (NUEVO) ===
-(function() {
-  if (typeof ws === "undefined") return;
-  let _backoff = 1000;
-  const _wsUrl = ws.url;
-  const _origOnClose = ws.onclose;
-  ws.onclose = function(e) {
-    if (_origOnClose) _origOnClose.call(this, e);
-    setTimeout(function() {
-      try {
-        ws = new WebSocket(_wsUrl);
-        ws.onopen = function() {
-          _backoff = 1000;
-          if (typeof send === "function" && typeof MY_NAME !== "undefined" && typeof ROOM_CODE !== "undefined") {
-            send({ type: "player_join", code: ROOM_CODE, name: MY_NAME });
-          }
-        };
-        ws.onmessage = window._origOnMessage || ws.onmessage;
-        ws.onclose = arguments.callee;
-      } catch (err) {}
-    }, _backoff);
-    _backoff = Math.min(_backoff * 2, 30000);
-  };
-  window._origOnMessage = ws.onmessage;
-})();
-
-
-
 </script>
 
 <div id="langSelector" style="
