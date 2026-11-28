@@ -1364,7 +1364,7 @@ case "master_login_ok":
       if (titleBlinkInterval) clearInterval(titleBlinkInterval);
       let blink = false;
       titleBlinkInterval = setInterval(() => {
-        document.title = blink ? `🚨 ${msg.claim.toUpperCase()} — ${msg.playerName}` : `🎱 888 Aldea Bella`;
+        document.title = blink ? `🚨 ${msg.claim.toUpperCase()} — ${msg.playerName}` : `🎱 888 aldea Bella`;
         blink = !blink;
       }, 800);
       const gameTab = document.querySelector('.tab[data-tab="game"]');
@@ -1432,7 +1432,7 @@ case "master_login_ok":
     case "claim_validated":
       updateState(msg.state);
       if (titleBlinkInterval) { clearInterval(titleBlinkInterval); titleBlinkInterval = null; }
-      document.title = "🎱 Aldea Bella — Master";
+      document.title = "🎱 Aldea Bella 4854 — Master";
       if (msg.valid) {
         toast("✅ Valid claim", `${msg.playerName} wins ${msg.claim.toUpperCase()} — €${msg.amount.toFixed(2)}`, "success");
       } else {
@@ -3070,7 +3070,7 @@ $("btnSetCustomCode").onclick = async () => {
     title: "Set Custom Code",
     message: "Introduce el nuevo código de sesión (letras y números, sin límite):",
     defaultValue: current,
-    placeholder: "Ej: ALDEA7 o 123",
+    placeholder: "Ej: A7 o 123",
     yesText: "Guardar",
     noText: "Cancelar"
   });
