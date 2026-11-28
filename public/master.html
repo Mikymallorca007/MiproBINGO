@@ -3245,6 +3245,23 @@ $("btnSaveBarName").onclick = () => {
 
 setupSliders();
 
+// === NOMBRE DEL BAR EN PANTALLA DE LOGIN ===
+(async function loadLoginBarName() {
+  try {
+    const res = await fetch("/api/venue-info", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    const name = (data && data.barName ? String(data.barName) : "").trim();
+    if (!name) return;
+
+    const loginTitle = document.querySelector("#loginScreen h1");
+    if (loginTitle && !document.getElementById("app").classList.contains("active")) {
+      loginTitle.innerHTML = `<span class="emoji-fix">🎱</span> ` + esc(name.toUpperCase());
+      document.title = "🎱 " + name + " — Master";
+    }
+  } catch (e) {}
+})();
+ 
 
 // === CUPO DE JUGADORES (NUEVO) ===
 (function() {
