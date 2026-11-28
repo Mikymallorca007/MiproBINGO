@@ -2022,6 +2022,13 @@ app.get("/qr", async (req, res) => {
   }
 });
 
+app.get("/api/venue-info", (req, res) => {
+  const barName =
+    (typeof game !== "undefined" && game?.config?.config?.venueName) ||
+    "ALDEA BELLA";
+  res.json({ barName });
+});
+
 app.post("/close-room", express.json(), (req, res) => {
   const pwd = req.headers["x-master-password"] || req.body?.password;
   if (pwd !== MASTER_PASSWORD) { res.status(401).json({ ok: false, error: "unauthorized" }); return; }
