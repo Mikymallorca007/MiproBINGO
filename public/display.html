@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>🎱 Mi Bingo — Display</title>
+<title>Display</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -340,7 +340,7 @@
 <div class="stage">
   <div class="left">
     <div class="header">
-      <div class="brand" id="displayBrand">🎱 MI BINGO</div>
+      <div class="brand" id="displayBrand"></div>
       <div class="session" id="sessionCode">------</div>
     </div>
 
@@ -402,14 +402,15 @@ let claimWindowTimer = null;
 let claimWindowEndsAt = null;
 let hideBannerTimer = null;
 
-let currentBarName = "Mi Bingo";
+let currentBarName = "";
 
 function updateBarName(name) {
   if (!name) return;
-  currentBarName = String(name).trim() || "Mi Bingo";
+  currentBarName = String(name).trim();
+  if (!currentBarName) return;
   const brand = $("displayBrand");
-  if (brand) brand.textContent = "🎱 " + currentBarName.toUpperCase();
-  document.title = "🎱 " + currentBarName + " — Display";
+  if (brand) brand.textContent = currentBarName.toUpperCase();
+  document.title = currentBarName + " — Display";
 }
 
 function connectWS() {
