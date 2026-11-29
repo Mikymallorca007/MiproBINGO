@@ -55,6 +55,47 @@ async function writeSupabaseBarName(name) {
   } catch (e) { console.error("No se pudo guardar bar_name en Supabase:", e.message); }
 }
 
+// Los seis presets se guardan en Supabase para que sobrevivan a reinicios y despliegues de Render.
+function normalizePresets(value) {
+  let presets = value;
+  if (typeof presets === "string") {
+    try { presets = JSON.parse(presets); } catch (_) { return null; }
+  }
+  if (!Array.isArray(presets)) return null;
+  presets = presets.slice(0, MAX_PRESETS);
+  while (presets.length < MAX_PRESETS) presets.push(null);
+  return presets;
+}
+
+async function readSupabasePresets() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return null;
+  const url = `${SUPABASE_URL}/rest/v1/bingo_config?select=value_json&setting_key=eq.presets&limit=1`;
+  const response = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  const rows = await response.json();
+  if (!rows.length || rows[0].value_json == null) return null;
+  return normalizePresets(rows[0].value_json);
+}
+
+async function writeSupabasePresets(presets) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Falta SUPABASE_URL o SUPABASE_ANON_KEY en Render");
+  const normalized = normalizePresets(presets);
+  if (!normalized) throw new Error("El formato de los presets no es válido");
+  const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
+  const url = `${SUPABASE_URL}/rest/v1/bingo_config?setting_key=eq.presets`;
+  let response = await fetch(url, { method: "PATCH", headers, body: JSON.stringify({ value_json: normalized }) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  const rows = await response.json();
+  if (!Array.isArray(rows) || rows.length === 0) {
+    response = await fetch(`${SUPABASE_URL}/rest/v1/bingo_config`, {
+      method: "POST", headers,
+      body: JSON.stringify({ setting_key: "presets", section: "Configuración", label: "Presets del Master", value_json: normalized, value_type: "json", description: "Seis presets de configuración del Master", editable_in_config: false })
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  }
+  ALL_CONFIG.presets = normalized;
+}
+
 // La contraseña del Master se guarda como hash scrypt en Supabase.
 const crypto = require("crypto");
 function makeMasterPasswordHash(password) {
@@ -1153,6 +1194,13 @@ async function handleMessage(ws, msg, ip) {
       };
       while (ALL_CONFIG.presets.length < MAX_PRESETS) ALL_CONFIG.presets.push(null);
       saveLastConfig();
+      try {
+        await writeSupabasePresets(ALL_CONFIG.presets);
+      } catch (e) {
+        console.error("Error guardando presets en Supabase:", e.message);
+        send(ws, { type: "master_error", message: "No se pudieron guardar los presets en Supabase: " + e.message });
+        return;
+      }
       pushMasterState();
       send(ws, { type: "master_preset_saved", slot, name: ALL_CONFIG.presets[slot].name });
       break;
@@ -1165,6 +1213,13 @@ async function handleMessage(ws, msg, ip) {
       if (!ALL_CONFIG.presets) ALL_CONFIG.presets = [];
       ALL_CONFIG.presets[slot] = null;
       saveLastConfig();
+      try {
+        await writeSupabasePresets(ALL_CONFIG.presets);
+      } catch (e) {
+        console.error("Error borrando preset en Supabase:", e.message);
+        send(ws, { type: "master_error", message: "No se pudo borrar el preset en Supabase: " + e.message });
+        return;
+      }
       pushMasterState();
       send(ws, { type: "master_preset_cleared", slot });
       break;
@@ -1179,6 +1234,13 @@ async function handleMessage(ws, msg, ip) {
       if (msg.name) preset.name = String(msg.name).slice(0, 30);
       if (msg.icon) preset.icon = String(msg.icon).slice(0, 4);
       saveLastConfig();
+      try {
+        await writeSupabasePresets(ALL_CONFIG.presets);
+      } catch (e) {
+        console.error("Error renombrando preset en Supabase:", e.message);
+        send(ws, { type: "master_error", message: "No se pudo guardar el cambio del preset en Supabase: " + e.message });
+        return;
+      }
       pushMasterState();
       break;
     }
@@ -2150,6 +2212,25 @@ app.post("/close-room", express.json(), (req, res) => {
 
 (async () => {
   await readSupabaseMasterPassword();
+  // Recuperar presets de Supabase. Si aún no hay fila, migrar los presets locales
+  // existentes una sola vez, sin sobrescribir una fila ya guardada.
+  try {
+    const supabasePresets = await readSupabasePresets();
+    if (supabasePresets) {
+      ALL_CONFIG.presets = supabasePresets;
+      console.log(`☁️ ${supabasePresets.filter(Boolean).length} presets recuperados de Supabase`);
+    } else {
+      const localPresets = normalizePresets(ALL_CONFIG.presets);
+      if (localPresets && localPresets.some(Boolean)) {
+        await writeSupabasePresets(localPresets);
+        console.log(`☁️ ${localPresets.filter(Boolean).length} presets locales migrados a Supabase`);
+      } else {
+        console.log("ℹ️ No hay presets guardados todavía en Supabase");
+      }
+    }
+  } catch (e) {
+    console.error("No se pudieron recuperar los presets de Supabase:", e.message);
+  }
   const supabaseBarName = await readSupabaseBarName();
   if (supabaseBarName) {
     BAR_NAME = supabaseBarName;
