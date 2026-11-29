@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>🎱 Aldea Bella — Master</title>
+<title>🎱 Mi Bingo — Master</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -1198,6 +1198,7 @@
 <script>
 let ws;
 let state = null;
+let currentBarName = "Mi Bingo";
 let currentClaims = [];
 window.__pendingSoundToggles = {};
 
@@ -1364,7 +1365,7 @@ case "master_login_ok":
       if (titleBlinkInterval) clearInterval(titleBlinkInterval);
       let blink = false;
       titleBlinkInterval = setInterval(() => {
-        document.title = blink ? `🚨 ${msg.claim.toUpperCase()} — ${msg.playerName}` : `🎱 888 aldea Bella`;
+        document.title = blink ? `🚨 ${msg.claim.toUpperCase()} — ${msg.playerName}` : masterTitle();
         blink = !blink;
       }, 800);
       const gameTab = document.querySelector('.tab[data-tab="game"]');
@@ -1388,7 +1389,7 @@ case "master_login_ok":
       stopClaimWindowUI();
       pendingClaimsData = null;
       $("pendingClaimsBanner").style.display = "none";
-      document.title = "🎱 Aldea Bella — Master";
+      document.title = masterTitle();
       updateState(msg.state);
       renderClaimWindowResults(msg);
       break;
@@ -1432,7 +1433,7 @@ case "master_login_ok":
     case "claim_validated":
       updateState(msg.state);
       if (titleBlinkInterval) { clearInterval(titleBlinkInterval); titleBlinkInterval = null; }
-      document.title = "🎱 Aldea Bella 4854 — Master";
+      document.title = masterTitle();
       if (msg.valid) {
         toast("✅ Valid claim", `${msg.playerName} wins ${msg.claim.toUpperCase()} — €${msg.amount.toFixed(2)}`, "success");
       } else {
@@ -1471,7 +1472,7 @@ case "master_login_ok":
 
       toast("🎬 Round started", `Type: ${msg.round.type} | Pool: €${(msg.round.pool?.totalCollected || 0).toFixed(2)}`, "success");
       if (titleBlinkInterval) { clearInterval(titleBlinkInterval); titleBlinkInterval = null; }
-      document.title = "🎱 Aldea Bella — Master";
+      document.title = masterTitle();
       if (soundConfig.applauseOnRoundStart) playApplause();
       break;
 
@@ -1484,7 +1485,7 @@ case "master_login_ok":
       pendingClaimsData = null;
       $("pendingClaimsBanner").style.display = "none";
       if (titleBlinkInterval) { clearInterval(titleBlinkInterval); titleBlinkInterval = null; }
-      document.title = "🎱 Aldea Bella — Master";
+      document.title = masterTitle();
       {
         const box = document.getElementById("wrMasterPayoutBox");
         if (box) box.remove();
@@ -1621,9 +1622,14 @@ function playClaimSound() {
   } catch (e) {}
 }
 
+function masterTitle() {
+  return "🎱 " + (currentBarName || "Mi Bingo") + " — Master";
+}
+
 function updateBarName(name) {
   if (!name) return;
-  const upper = String(name).toUpperCase();
+  currentBarName = String(name).trim() || "Mi Bingo";
+  const upper = currentBarName.toUpperCase();
   const brand = $("masterBarName");
   if (brand) {
     brand.innerHTML = `<span class="emoji-fix">🎱</span> ` + upper;
@@ -1632,7 +1638,7 @@ function updateBarName(name) {
   if (loginTitle) {
     loginTitle.innerHTML = `<span class="emoji-fix">🎱</span> ` + upper;
   }
-  document.title = "🎱 " + name + " — Master";
+  document.title = masterTitle();
 }
 
 function updateState(newState) {
@@ -3254,10 +3260,11 @@ setupSliders();
     const name = (data && data.barName ? String(data.barName) : "").trim();
     if (!name) return;
 
+    updateBarName(name);
     const loginTitle = document.querySelector("#loginScreen h1");
     if (loginTitle && !document.getElementById("app").classList.contains("active")) {
       loginTitle.innerHTML = `<span class="emoji-fix">🎱</span> ` + esc(name.toUpperCase());
-      document.title = "🎱 " + name + " — Master";
+      document.title = masterTitle();
     }
   } catch (e) {}
 })();
