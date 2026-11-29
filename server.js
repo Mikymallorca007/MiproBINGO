@@ -22,6 +22,38 @@ const MASTER_PASSWORD = process.env.MASTER_PASSWORD || "aldeabella2026!";
 const IS_PROD = process.env.NODE_ENV === "production";
 let BAR_NAME = process.env.BUSINESS_NAME || process.env.BAR_NAME || "Mi negocio";
 
+// Supabase es la fuente persistente del nombre del negocio en producción.
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+async function readSupabaseBarName() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return null;
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/bingo_config?select=value_json&setting_key=eq.bar_name&limit=1`;
+    const response = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const rows = await response.json();
+    if (!rows.length || rows[0].value_json == null) return null;
+    let value = rows[0].value_json;
+    if (typeof value === "string") { try { value = JSON.parse(value); } catch (_) {} }
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch (e) {
+    console.error("No se pudo leer bar_name de Supabase:", e.message);
+    return null;
+  }
+}
+async function writeSupabaseBarName(name) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return;
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/bingo_config?setting_key=eq.bar_name`;
+    const response = await fetch(url, {
+      method: "PATCH",
+      headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ value_json: name })
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+  } catch (e) { console.error("No se pudo guardar bar_name en Supabase:", e.message); }
+}
+
 const persistedConfig = lock.loadConfig();
 
 if (persistedConfig?.baseConfig?.businessName || persistedConfig?.baseConfig?.barName) {
@@ -601,6 +633,7 @@ function handleMessage(ws, msg, ip) {
       const newName = String(msg.name || "").trim().slice(0, 40);
       if (!newName) { send(ws, { type: "master_error", message: "Nombre vacío" }); return; }
       BAR_NAME = newName;
+      void writeSupabaseBarName(newName);
       game.config.config.businessName = newName;
       game.config.config.barName = newName; // Compatibilidad con clientes anteriores
       if (!ALL_CONFIG.baseConfig) ALL_CONFIG.baseConfig = {};
@@ -2045,7 +2078,19 @@ app.post("/close-room", express.json(), (req, res) => {
   res.json({ ok: true, sessionCode: game.sessionCode });
 });
 
-server.listen(PORT, "0.0.0.0", () => {
+(async () => {
+  const supabaseBarName = await readSupabaseBarName();
+  if (supabaseBarName) {
+    BAR_NAME = supabaseBarName;
+    BASE_CONFIG.businessName = supabaseBarName;
+    BASE_CONFIG.barName = supabaseBarName;
+    if (!ALL_CONFIG.baseConfig) ALL_CONFIG.baseConfig = {};
+    ALL_CONFIG.baseConfig.businessName = supabaseBarName;
+    ALL_CONFIG.baseConfig.barName = supabaseBarName;
+    game.config.config.businessName = supabaseBarName;
+    game.config.config.barName = supabaseBarName;
+  }
+  server.listen(PORT, "0.0.0.0", () => {
   console.log("");
   console.log("╔════════════════════════════════════════════╗");
   console.log(`║       ${BAR_NAME.toUpperCase()}            ║`);
@@ -2056,3 +2101,4 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`║  📱  Player:  /                            ║`);
   console.log("╚════════════════════════════════════════════╝");
 });
+})();
