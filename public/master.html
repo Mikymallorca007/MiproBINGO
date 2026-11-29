@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>🎱 Mi Bingo — Master</title>
+<title>Master</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -718,7 +718,7 @@
 <body>
 
 <div class="login-screen" id="loginScreen">
-  <h1><span class="emoji-fix">🎱</span>  2026</h1>
+  <h1 id="loginBusinessName">Bingo</h1>
   <div class="sub">Master Control Panel</div>
   <input type="password" id="masterPassword" placeholder="Master password" autocomplete="off" />
   <button id="loginBtn">Enter</button>
@@ -728,7 +728,7 @@
 <div class="app" id="app">
   <header>
     <div>
-      <span class="brand" id="masterBarName"><span class="emoji-fix">🎱</span> 404 </span>
+      <span class="brand" id="masterBarName"></span>
     </div>
     <div class="session-pill" id="headerSession">------</div>
   </header>
@@ -809,7 +809,7 @@
     </div>
 
     <div class="card">
-      <h3>🍺 Nombre del bar</h3>
+      <h3>Nombre del negocio</h3>
       <div style="font-size:0.85rem; color:#90a4c4; margin-bottom:12px;">
         Este nombre aparece en todas las pantallas (jugador, master, título de la pestaña).
       </div>
@@ -1198,7 +1198,7 @@
 <script>
 let ws;
 let state = null;
-let currentBarName = "Mi Bingo";
+let currentBarName = "";
 let currentClaims = [];
 window.__pendingSoundToggles = {};
 
@@ -1589,7 +1589,7 @@ case "master_login_ok":
         if (input && document.activeElement !== input) {
           input.value = msg.name;
         }
-        toast("🍺 Nombre del bar", msg.name, "success");
+        toast("Nombre del negocio", msg.name, "success");
       }
       break;
 
@@ -1623,21 +1623,18 @@ function playClaimSound() {
 }
 
 function masterTitle() {
-  return "🎱 " + (currentBarName || "Mi Bingo") + " — Master";
+  return currentBarName ? currentBarName + " — Master" : "Master";
 }
 
 function updateBarName(name) {
   if (!name) return;
-  currentBarName = String(name).trim() || "Mi Bingo";
+  currentBarName = String(name).trim();
+  if (!currentBarName) return;
   const upper = currentBarName.toUpperCase();
   const brand = $("masterBarName");
-  if (brand) {
-    brand.innerHTML = `<span class="emoji-fix">🎱</span> ` + upper;
-  }
-  const loginTitle = document.querySelector(".login-screen h1");
-  if (loginTitle) {
-    loginTitle.innerHTML = `<span class="emoji-fix">🎱</span> ` + upper;
-  }
+  if (brand) brand.textContent = upper;
+  const loginTitle = $("loginBusinessName");
+  if (loginTitle) loginTitle.textContent = upper;
   document.title = masterTitle();
 }
 
@@ -2539,7 +2536,7 @@ async function savePresetSlot(slot) {
     title: "Icono del preset",
     message: "Introduce un emoji o símbolo corto (máx. 4 caracteres):",
     defaultValue: defaultIcon,
-    placeholder: "⭐ 💎 🎯 🏠 🍺",
+    placeholder: "⭐ 💎 🎯 🏠",
     yesText: "Guardar",
     noText: "Cancelar"
   });
@@ -3251,19 +3248,19 @@ $("btnSaveBarName").onclick = () => {
 
 setupSliders();
 
-// === NOMBRE DEL BAR EN PANTALLA DE LOGIN ===
+// === NOMBRE DEL NEGOCIO EN PANTALLA DE LOGIN ===
 (async function loadLoginBarName() {
   try {
     const res = await fetch("/api/venue-info", { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
-    const name = (data && data.barName ? String(data.barName) : "").trim();
+    const name = (data && (data.businessName || data.barName) ? String(data.businessName || data.barName) : "").trim();
     if (!name) return;
 
     updateBarName(name);
     const loginTitle = document.querySelector("#loginScreen h1");
     if (loginTitle && !document.getElementById("app").classList.contains("active")) {
-      loginTitle.innerHTML = `<span class="emoji-fix">🎱</span> ` + esc(name.toUpperCase());
+      loginTitle.textContent = name.toUpperCase();
       document.title = masterTitle();
     }
   } catch (e) {}
