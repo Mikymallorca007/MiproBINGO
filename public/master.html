@@ -820,6 +820,17 @@
     </div>
 
     <div class="card">
+      <h3>🔐 Contraseña del Master</h3>
+      <div style="font-size:0.85rem; color:#90a4c4; margin-bottom:12px;">
+        Cambia la contraseña de acceso. Se guardará en Supabase y seguirá activa después de reiniciar Render.
+      </div>
+      <div class="row" style="gap:10px; flex-wrap:wrap;">
+        <input type="password" id="newMasterPassword" minlength="6" maxlength="128" autocomplete="new-password" placeholder="Nueva contraseña (mínimo 6 caracteres)" style="flex:1; min-width:240px; padding:12px 16px; background:#0a1424; border:2px solid #2a4a72; border-radius:10px; color:#fff; font-size:0.95rem;" />
+        <button class="btn btn-primary" id="btnSaveMasterPassword">💾 Guardar contraseña</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h3>💵 Entry Fee</h3>
       <div class="fee-buttons">
         <button class="fee-btn" data-fee="0">€0.00</button>
@@ -1294,13 +1305,15 @@ function doLogin() {
 }
 
 function connectWS(password) {
+  let reconnectPassword = password;
+  window.__setMasterReconnectPassword = value => { reconnectPassword = value; };
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}`);
-  ws.onopen = () => ws.send(JSON.stringify({ type: "master_login", password }));
+  ws.onopen = () => ws.send(JSON.stringify({ type: "master_login", password: reconnectPassword }));
   ws.onmessage = e => handleMessage(JSON.parse(e.data));
   ws.onclose = () => {
     toast("Connection lost", "Reconnecting…", "warn");
-    setTimeout(() => connectWS(password), 2000);
+    setTimeout(() => connectWS(reconnectPassword), 2000);
   };
 }
 
@@ -1595,6 +1608,13 @@ case "master_login_ok":
 
     case "master_error":
       toast("⚠️ Error", msg.message, "error");
+      break;
+
+    case "master_password_changed":
+      toast("🔐 Contraseña", msg.message || "Contraseña guardada en Supabase", "success");
+      $("newMasterPassword").value = "";
+      if (window.__setMasterReconnectPassword) window.__setMasterReconnectPassword(window.__pendingMasterPassword || "");
+      window.__pendingMasterPassword = "";
       break;
 
     case "master_saved":
@@ -3244,6 +3264,14 @@ $("btnSaveBarName").onclick = () => {
   const name = ($("barNameInput").value || "").trim();
   if (!name) return toast("⚠️ Nombre vacío", "Escribe un nombre", "warn");
   ws.send(JSON.stringify({ type: "master_set_bar_name", name }));
+};
+
+$("btnSaveMasterPassword").onclick = () => {
+  const password = ($("newMasterPassword").value || "");
+  if (password.length < 6) return toast("⚠️ Contraseña corta", "Utiliza al menos 6 caracteres", "warn");
+  if (password.length > 128) return toast("⚠️ Contraseña larga", "Máximo 128 caracteres", "warn");
+  window.__pendingMasterPassword = password;
+  ws.send(JSON.stringify({ type: "master_change_password", password }));
 };
 
 setupSliders();
