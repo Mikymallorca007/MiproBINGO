@@ -824,9 +824,14 @@
       <div style="font-size:0.85rem; color:#90a4c4; margin-bottom:12px;">
         Cambia la contraseña de acceso. Se guardará en Supabase y seguirá activa después de reiniciar Render.
       </div>
-      <div class="row" style="gap:10px; flex-wrap:wrap;">
-        <input type="password" id="newMasterPassword" minlength="6" maxlength="128" autocomplete="new-password" placeholder="Nueva contraseña (mínimo 6 caracteres)" style="flex:1; min-width:240px; padding:12px 16px; background:#0a1424; border:2px solid #2a4a72; border-radius:10px; color:#fff; font-size:0.95rem;" />
-        <button class="btn btn-primary" id="btnSaveMasterPassword">💾 Guardar contraseña</button>
+      <div style="display:flex; flex-direction:column; gap:10px; max-width:560px;">
+        <input type="password" id="newMasterPassword" minlength="6" maxlength="128" autocomplete="new-password" placeholder="Nueva contraseña (mínimo 6 caracteres)" style="width:100%; box-sizing:border-box; padding:12px 16px; background:#0a1424; border:2px solid #2a4a72; border-radius:10px; color:#fff; font-size:0.95rem;" />
+        <input type="password" id="confirmMasterPassword" minlength="6" maxlength="128" autocomplete="new-password" placeholder="Repite la nueva contraseña" style="width:100%; box-sizing:border-box; padding:12px 16px; background:#0a1424; border:2px solid #2a4a72; border-radius:10px; color:#fff; font-size:0.95rem;" />
+        <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="btn" id="btnToggleMasterPasswordVisibility">👁 Mostrar contraseña</button>
+          <button type="button" class="btn btn-primary" id="btnSaveMasterPassword">💾 Guardar contraseña</button>
+        </div>
+        <div style="font-size:0.8rem; color:#90a4c4;">La contraseña solo se guardará si ambos campos coinciden.</div>
       </div>
     </div>
 
@@ -1613,6 +1618,7 @@ case "master_login_ok":
     case "master_password_changed":
       toast("🔐 Contraseña", msg.message || "Contraseña guardada en Supabase", "success");
       $("newMasterPassword").value = "";
+      $("confirmMasterPassword").value = "";
       if (window.__setMasterReconnectPassword) window.__setMasterReconnectPassword(window.__pendingMasterPassword || "");
       window.__pendingMasterPassword = "";
       break;
@@ -3266,10 +3272,23 @@ $("btnSaveBarName").onclick = () => {
   ws.send(JSON.stringify({ type: "master_set_bar_name", name }));
 };
 
+$("btnToggleMasterPasswordVisibility").onclick = () => {
+  const first = $("newMasterPassword");
+  const second = $("confirmMasterPassword");
+  const show = first.type === "password";
+  first.type = show ? "text" : "password";
+  second.type = show ? "text" : "password";
+  $("btnToggleMasterPasswordVisibility").textContent = show ? "🙈 Ocultar contraseña" : "👁 Mostrar contraseña";
+};
+
 $("btnSaveMasterPassword").onclick = () => {
   const password = ($("newMasterPassword").value || "");
+  const confirmation = ($("confirmMasterPassword").value || "");
   if (password.length < 6) return toast("⚠️ Contraseña corta", "Utiliza al menos 6 caracteres", "warn");
   if (password.length > 128) return toast("⚠️ Contraseña larga", "Máximo 128 caracteres", "warn");
+  if (password !== confirmation) return toast("⚠️ Las contraseñas no coinciden", "Revisa los dos campos. No se ha guardado ningún cambio.", "warn");
+  if (!ws || ws.readyState !== WebSocket.OPEN) return toast("⚠️ Sin conexión", "No se pudo contactar con el servidor. No se ha cambiado la contraseña.", "warn");
+  if (!window.confirm("¿Confirmas que quieres cambiar la contraseña del Master?")) return;
   window.__pendingMasterPassword = password;
   ws.send(JSON.stringify({ type: "master_change_password", password }));
 };
