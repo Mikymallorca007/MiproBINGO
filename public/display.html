@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>🎱 Aldea Bella — Display</title>
+<title>🎱 Mi Bingo — Display</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -340,7 +340,7 @@
 <div class="stage">
   <div class="left">
     <div class="header">
-      <div class="brand">🎱 ALDEA BELLA</div>
+      <div class="brand" id="displayBrand">🎱 MI BINGO</div>
       <div class="session" id="sessionCode">------</div>
     </div>
 
@@ -402,6 +402,16 @@ let claimWindowTimer = null;
 let claimWindowEndsAt = null;
 let hideBannerTimer = null;
 
+let currentBarName = "Mi Bingo";
+
+function updateBarName(name) {
+  if (!name) return;
+  currentBarName = String(name).trim() || "Mi Bingo";
+  const brand = $("displayBrand");
+  if (brand) brand.textContent = "🎱 " + currentBarName.toUpperCase();
+  document.title = "🎱 " + currentBarName + " — Display";
+}
+
 function connectWS() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}`);
@@ -414,6 +424,9 @@ function connectWS() {
 
 function handleMessage(msg) {
   switch (msg.type) {
+    case "bar_name_changed":
+      updateBarName(msg.name);
+      break;
     case "public_state":
       updateState(msg.state);
       break;
@@ -458,6 +471,7 @@ function handleMessage(msg) {
 function updateState(newState) {
   state = newState;
   if (!state) return;
+  if (state.barName) updateBarName(state.barName);
 
   $("sessionCode").textContent = state.sessionCode || "------";
   const round = state.round;
