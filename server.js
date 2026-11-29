@@ -55,6 +55,88 @@ async function writeSupabaseBarName(name) {
   } catch (e) { console.error("No se pudo guardar bar_name en Supabase:", e.message); }
 }
 
+// Toda la configuración permanente se lee y escribe en bingo_config de Supabase.
+const CONFIG_ROWS = [
+  { key: "entry_fee", get: c => c.entryFee, set: (c,v) => c.entryFee = Number(v), section: "Economía", label: "Precio de entrada", type: "number", desc: "Importe cobrado por jugador." },
+  { key: "split_line_pct", get: c => c.split.line, set: (c,v) => c.split.line = Number(v), section: "Reparto de premios", label: "Porcentaje LINE", type: "number" },
+  { key: "split_bingo_pct", get: c => c.split.bingo, set: (c,v) => c.split.bingo = Number(v), section: "Reparto de premios", label: "Porcentaje BINGO", type: "number" },
+  { key: "split_house_pct", get: c => c.split.house, set: (c,v) => c.split.house = Number(v), section: "Reparto de premios", label: "Porcentaje HOUSE", type: "number" },
+  { key: "round_to_half", get: c => c.options.roundToHalf, set: (c,v) => c.options.roundToHalf = v === true || v === "true", section: "Premios", label: "Redondeo a medios euros", type: "boolean" },
+  { key: "carry_over_bingo", get: c => c.options.carryOverBingo, set: (c,v) => c.options.carryOverBingo = v === true || v === "true", section: "Premios", label: "Acumular BINGO", type: "boolean" },
+  { key: "lock_on_start", get: c => c.options.lockOnStart, set: (c,v) => c.options.lockOnStart = v === true || v === "true", section: "Configuración", label: "Bloquear al comenzar", type: "boolean" },
+  { key: "max_players", get: c => c.options.maxPlayers, set: (c,v) => c.options.maxPlayers = Number(v), section: "Jugadores", label: "Máximo de jugadores", type: "integer" },
+  { key: "auto_draw_delay_seconds", get: c => c.options.autoDrawDelay, set: (c,v) => c.options.autoDrawDelay = Number(v), section: "Bolas", label: "Intervalo de extracción automática", type: "number" },
+  { key: "ball_history_size", get: c => c.options.ballHistorySize, set: (c,v) => c.options.ballHistorySize = Number(v), section: "Pantalla jugador", label: "Historial de bolas visible", type: "integer" },
+  { key: "balls_per_column", get: c => c.options.ballsPerColumn, set: (c,v) => c.options.ballsPerColumn = Number(v), section: "Bingo rápido", label: "Bolas por columna", type: "integer" },
+  { key: "claim_window_seconds", get: c => c.options.claimWindow, set: (c,v) => c.options.claimWindow = Number(v), section: "Premios", label: "Ventana de reclamación", type: "number" },
+  { key: "free_cells_per_row", get: c => c.options.freeCellsPerRow, set: (c,v) => { c.options.freeCellsPerRow = Number(v); c.options.freeCells = Number(v)*4; }, section: "Cartón", label: "Casillas FREE por fila", type: "integer" },
+  { key: "prize_mode", get: c => c.options.prizeMode, set: (c,v) => c.options.prizeMode = String(v), section: "Premios", label: "Modo de premio", type: "string" },
+  { key: "split_round_step_eur", get: c => c.options.splitRoundStep, set: (c,v) => c.options.splitRoundStep = Number(v), section: "Premios", label: "Redondeo del reparto", type: "number" },
+  { key: "unattended_mode", get: c => c.options.unattendedMode, set: (c,v) => c.options.unattendedMode = String(v), section: "Modo desatendido", label: "Modo de acceso", type: "string" },
+  { key: "unattended_start_countdown_seconds", get: c => c.options.unattendedCountdown, set: (c,v) => c.options.unattendedCountdown = Number(v), section: "Modo desatendido", label: "Cuenta atrás para arrancar", type: "integer" },
+  { key: "unattended_resume_countdown_seconds", get: c => c.options.unattendedResumeCountdown, set: (c,v) => c.options.unattendedResumeCountdown = Number(v), section: "Modo desatendido", label: "Cuenta atrás tras cobrar línea", type: "integer" },
+  { key: "sound_enabled", get: c => c.options.sounds.enabled, set: (c,v) => c.options.sounds.enabled = v === true || v === "true", section: "Sonido", label: "Sonido activado", type: "boolean" },
+  { key: "sound_voice_balls", get: c => c.options.sounds.voiceBalls, set: (c,v) => c.options.sounds.voiceBalls = v === true || v === "true", section: "Sonido", label: "Voces de bolas", type: "boolean" },
+  { key: "sound_applause_line", get: c => c.options.sounds.applauseOnLine, set: (c,v) => c.options.sounds.applauseOnLine = v === true || v === "true", section: "Sonido", label: "Aplausos LINE", type: "boolean" },
+  { key: "sound_applause_bingo", get: c => c.options.sounds.applauseOnBingo, set: (c,v) => c.options.sounds.applauseOnBingo = v === true || v === "true", section: "Sonido", label: "Aplausos BINGO", type: "boolean" },
+  { key: "sound_applause_round_start", get: c => c.options.sounds.applauseOnRoundStart, set: (c,v) => c.options.sounds.applauseOnRoundStart = v === true || v === "true", section: "Sonido", label: "Aplausos inicio ronda", type: "boolean" },
+  { key: "sound_play_master", get: c => c.options.sounds.playOnMaster, set: (c,v) => c.options.sounds.playOnMaster = v === true || v === "true", section: "Sonido", label: "Reproducir en Master", type: "boolean" },
+  { key: "sound_play_players", get: c => c.options.sounds.playOnPlayers, set: (c,v) => c.options.sounds.playOnPlayers = v === true || v === "true", section: "Sonido", label: "Reproducir en jugadores", type: "boolean" },
+  { key: "sound_play_display", get: c => c.options.sounds.playOnDisplay, set: (c,v) => c.options.sounds.playOnDisplay = v === true || v === "true", section: "Sonido", label: "Reproducir en visor", type: "boolean" },
+  { key: "sound_volume", get: c => c.options.sounds.volume, set: (c,v) => c.options.sounds.volume = Number(v), section: "Sonido", label: "Volumen", type: "number" }
+];
+function configValue(row) {
+  let v = row.value_json;
+  if (typeof v === "string" && ["number", "integer", "boolean", "json"].includes(row.value_type)) {
+    try { v = JSON.parse(v); } catch (_) {}
+  }
+  return v;
+}
+async function readSupabaseConfig() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Falta SUPABASE_URL o SUPABASE_ANON_KEY");
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/bingo_config?select=setting_key,value_json,value_type`, {
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+  });
+  if (!response.ok) throw new Error(`Lectura de configuración: HTTP ${response.status}: ${await response.text()}`);
+  const rows = await response.json();
+  const c = JSON.parse(JSON.stringify(BASE_CONFIG));
+  for (const row of rows) {
+    const v = configValue(row);
+    if (row.setting_key === "bar_name" && typeof v === "string" && v.trim()) {
+      BAR_NAME = v.trim(); c.businessName = BAR_NAME; c.barName = BAR_NAME;
+    } else if (row.setting_key === "public_url") {
+      ALL_CONFIG.publicUrl = typeof v === "string" ? v : "";
+    } else {
+      const spec = CONFIG_ROWS.find(x => x.key === row.setting_key);
+      if (spec && v !== null && v !== undefined) spec.set(c, v);
+    }
+  }
+  Object.assign(BASE_CONFIG, c);
+  ALL_CONFIG.baseConfig = JSON.parse(JSON.stringify(c));
+  game.config.config = JSON.parse(JSON.stringify(c));
+  if (game.round?.config) game.round.config.config = JSON.parse(JSON.stringify(c));
+  return rows;
+}
+async function writeSupabaseConfig() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Falta SUPABASE_URL o SUPABASE_ANON_KEY");
+  const c = game.config.config;
+  const values = CONFIG_ROWS.map(spec => ({ key: spec.key, value: spec.get(c), type: spec.type, section: spec.section, label: spec.label }));
+  values.push({ key: "bar_name", value: BAR_NAME, type: "string", section: "Identidad", label: "Nombre del bar" });
+  values.push({ key: "free_cells_total", value: Number(c.options.freeCellsPerRow || 2) * 4, type: "integer", section: "Cartón", label: "Total de casillas FREE" });
+  values.push({ key: "public_url", value: ALL_CONFIG.publicUrl || "", type: "string", section: "Conectividad", label: "URL pública" });
+  for (const item of values) {
+    const url = `${SUPABASE_URL}/rest/v1/bingo_config?setting_key=eq.${encodeURIComponent(item.key)}`;
+    const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
+    let response = await fetch(url, { method: "PATCH", headers, body: JSON.stringify({ value_json: item.value }) });
+    if (!response.ok) throw new Error(`Guardando ${item.key}: HTTP ${response.status}: ${await response.text()}`);
+    const rows = await response.json();
+    if (!rows.length) {
+      response = await fetch(`${SUPABASE_URL}/rest/v1/bingo_config`, { method: "POST", headers, body: JSON.stringify({ setting_key: item.key, section: item.section, label: item.label, value_json: item.value, value_type: item.type, description: "Configuración persistente de MiproBINGO", editable_in_config: "Sí" }) });
+      if (!response.ok) throw new Error(`Creando ${item.key}: HTTP ${response.status}: ${await response.text()}`);
+    }
+  }
+}
+
 // Los seis presets se guardan en sus seis filas independientes de bingo_config.
 // setting_key: preset_slot_1 ... preset_slot_6
 function normalizePresetValue(value) {
@@ -193,14 +275,9 @@ async function writeSupabaseMasterPassword(password) {
   storedMasterPasswordHash = hashed;
 }
 
-const persistedConfig = lock.loadConfig();
-
-if (persistedConfig?.baseConfig?.businessName || persistedConfig?.baseConfig?.barName) {
-  BAR_NAME = persistedConfig.baseConfig.businessName || persistedConfig.baseConfig.barName;
-}
-
-const SAVED_SESSION_CODE = persistedConfig?.sessionCode || null;
-const BASE_CONFIG = persistedConfig?.baseConfig || {
+const persistedConfig = {}; // La configuración permanente ya no depende de config.json local.
+const SAVED_SESSION_CODE = null;
+const BASE_CONFIG = {
   entryFee: 1.5,
   split: { line: 35, bingo: 55, house: 10 },
   options: {
@@ -238,14 +315,7 @@ if (BASE_CONFIG.options && BASE_CONFIG.options.maxPlayers === undefined) {
 }
 
 const MAX_PRESETS = 6;
-let ALL_CONFIG = persistedConfig || { baseConfig: BASE_CONFIG, presets: [] };
-
-const lastConfig = persistedConfig?.lastConfig;
-if (lastConfig) {
-  if (lastConfig.entryFee !== undefined) BASE_CONFIG.entryFee = lastConfig.entryFee;
-  if (lastConfig.split) BASE_CONFIG.split = JSON.parse(JSON.stringify(lastConfig.split));
-  if (lastConfig.options) BASE_CONFIG.options = JSON.parse(JSON.stringify(lastConfig.options));
-}
+let ALL_CONFIG = { baseConfig: BASE_CONFIG, presets: [] };
 
 if (!ALL_CONFIG.presets) ALL_CONFIG.presets = [];
 while (ALL_CONFIG.presets.length < MAX_PRESETS) ALL_CONFIG.presets.push(null);
@@ -345,7 +415,7 @@ function broadcastToMasters(msg) {
 function saveLastConfig() {
   if (!ALL_CONFIG) return;
   ALL_CONFIG.lastConfig = JSON.parse(JSON.stringify(game.config.config));
-  lock.saveConfig(ALL_CONFIG);
+  writeSupabaseConfig().catch(e => console.error("No se pudo guardar la configuración en Supabase:", e.message));
 }
 
 function pushMasterState() {
@@ -795,7 +865,7 @@ async function handleMessage(ws, msg, ip) {
       if (!ALL_CONFIG.baseConfig) ALL_CONFIG.baseConfig = {};
       ALL_CONFIG.baseConfig.businessName = newName;
       ALL_CONFIG.baseConfig.barName = newName; // Compatibilidad con versiones anteriores
-      saveLastConfig(); lock.saveConfig(ALL_CONFIG);
+      saveLastConfig();
       broadcastToMasters({ type: "bar_name_changed", name: BAR_NAME });
       broadcastToPlayers({ type: "bar_name_changed", name: BAR_NAME });
       pushMasterState(); pushPublicState();
@@ -1319,6 +1389,7 @@ async function handleMessage(ws, msg, ip) {
       if (ws.role !== "master") return;
       setAutoDrawDelay(msg.delay);
       game.config.config.options.autoDrawDelay = game.autoDraw.delay;
+      saveLastConfig();
       pushMasterState();
       break;
     }
@@ -2256,6 +2327,8 @@ app.post("/close-room", express.json(), (req, res) => {
 });
 
 (async () => {
+  try { await readSupabaseConfig(); await writeSupabaseConfig(); console.log("☁️ Configuración general recuperada y sincronizada con Supabase"); }
+  catch (e) { console.error("No se pudo recuperar la configuración de Supabase; se usarán valores iniciales:", e.message); }
   await readSupabaseMasterPassword();
   // Recuperar los seis slots independientes desde Supabase.
   // Si una fila existe pero está vacía, se conserva vacía salvo que haya un preset
