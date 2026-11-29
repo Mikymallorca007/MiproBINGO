@@ -55,43 +55,88 @@ async function writeSupabaseBarName(name) {
   } catch (e) { console.error("No se pudo guardar bar_name en Supabase:", e.message); }
 }
 
-// Los seis presets se guardan en Supabase para que sobrevivan a reinicios y despliegues de Render.
+// Los seis presets se guardan en sus seis filas independientes de bingo_config.
+// setting_key: preset_slot_1 ... preset_slot_6
+function normalizePresetValue(value) {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch (_) { return null; }
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value;
+}
+
 function normalizePresets(value) {
   let presets = value;
   if (typeof presets === "string") {
     try { presets = JSON.parse(presets); } catch (_) { return null; }
   }
   if (!Array.isArray(presets)) return null;
-  presets = presets.slice(0, MAX_PRESETS);
+  presets = presets.slice(0, MAX_PRESETS).map(normalizePresetValue);
   while (presets.length < MAX_PRESETS) presets.push(null);
   return presets;
 }
 
 async function readSupabasePresets() {
   if (!SUPABASE_URL || !SUPABASE_KEY) return null;
-  const url = `${SUPABASE_URL}/rest/v1/bingo_config?select=value_json&setting_key=eq.presets&limit=1`;
+  const keys = Array.from({ length: MAX_PRESETS }, (_, i) => `preset_slot_${i + 1}`);
+  const inFilter = keys.join(",");
+  const url = `${SUPABASE_URL}/rest/v1/bingo_config?select=setting_key,value_json&setting_key=in.(${inFilter})`;
   const response = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
   const rows = await response.json();
-  if (!rows.length || rows[0].value_json == null) return null;
-  return normalizePresets(rows[0].value_json);
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  const presets = Array(MAX_PRESETS).fill(null);
+  for (const row of rows) {
+    const match = /^preset_slot_([1-6])$/.exec(String(row.setting_key || ""));
+    if (!match) continue;
+    presets[Number(match[1]) - 1] = normalizePresetValue(row.value_json);
+  }
+  return presets;
 }
 
 async function writeSupabasePresets(presets) {
   if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Falta SUPABASE_URL o SUPABASE_ANON_KEY en Render");
   const normalized = normalizePresets(presets);
   if (!normalized) throw new Error("El formato de los presets no es válido");
-  const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
-  const url = `${SUPABASE_URL}/rest/v1/bingo_config?setting_key=eq.presets`;
-  let response = await fetch(url, { method: "PATCH", headers, body: JSON.stringify({ value_json: normalized }) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
-  const rows = await response.json();
-  if (!Array.isArray(rows) || rows.length === 0) {
-    response = await fetch(`${SUPABASE_URL}/rest/v1/bingo_config`, {
-      method: "POST", headers,
-      body: JSON.stringify({ setting_key: "presets", section: "Configuración", label: "Presets del Master", value_json: normalized, value_type: "json", description: "Seis presets de configuración del Master", editable_in_config: false })
+  const headers = {
+    apikey: SUPABASE_KEY,
+    Authorization: `Bearer ${SUPABASE_KEY}`,
+    "Content-Type": "application/json",
+    Prefer: "return=representation"
+  };
+
+  // Cada slot se actualiza exclusivamente en su fila correspondiente.
+  for (let i = 0; i < MAX_PRESETS; i++) {
+    const settingKey = `preset_slot_${i + 1}`;
+    const filterUrl = `${SUPABASE_URL}/rest/v1/bingo_config?setting_key=eq.${settingKey}`;
+    let response = await fetch(filterUrl, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ value_json: normalized[i] })
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+    if (!response.ok) throw new Error(`Supabase ${settingKey}: HTTP ${response.status}: ${await response.text()}`);
+    const rows = await response.json();
+
+    // Compatibilidad por si falta alguna de las seis filas.
+    if (!Array.isArray(rows) || rows.length === 0) {
+      response = await fetch(`${SUPABASE_URL}/rest/v1/bingo_config`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          setting_key: settingKey,
+          section: "Presets",
+          label: `Preset slot ${i + 1}`,
+          value_json: normalized[i],
+          value_type: "json",
+          description: "Espacio reservado para un preset. Contiene name, icon, entryFee, split y options.",
+          editable_in_config: "Sí (desde interfaz)",
+          apply_timing: "Al guardar/aplicar preset",
+          source_control: `presets[${i}]`
+        })
+      });
+      if (!response.ok) throw new Error(`Supabase ${settingKey}: HTTP ${response.status}: ${await response.text()}`);
+    }
   }
   ALL_CONFIG.presets = normalized;
 }
@@ -2212,21 +2257,30 @@ app.post("/close-room", express.json(), (req, res) => {
 
 (async () => {
   await readSupabaseMasterPassword();
-  // Recuperar presets de Supabase. Si aún no hay fila, migrar los presets locales
-  // existentes una sola vez, sin sobrescribir una fila ya guardada.
+  // Recuperar los seis slots independientes desde Supabase.
+  // Si una fila existe pero está vacía, se conserva vacía salvo que haya un preset
+  // local que podamos migrar a ese slot; nunca se pisan slots ya guardados.
   try {
     const supabasePresets = await readSupabasePresets();
+    const localPresets = normalizePresets(ALL_CONFIG.presets) || Array(MAX_PRESETS).fill(null);
     if (supabasePresets) {
-      ALL_CONFIG.presets = supabasePresets;
-      console.log(`☁️ ${supabasePresets.filter(Boolean).length} presets recuperados de Supabase`);
-    } else {
-      const localPresets = normalizePresets(ALL_CONFIG.presets);
-      if (localPresets && localPresets.some(Boolean)) {
-        await writeSupabasePresets(localPresets);
-        console.log(`☁️ ${localPresets.filter(Boolean).length} presets locales migrados a Supabase`);
-      } else {
-        console.log("ℹ️ No hay presets guardados todavía en Supabase");
+      const mergedPresets = supabasePresets.slice();
+      let migrated = false;
+      for (let i = 0; i < MAX_PRESETS; i++) {
+        if (!mergedPresets[i] && localPresets[i]) {
+          mergedPresets[i] = localPresets[i];
+          migrated = true;
+        }
       }
+      ALL_CONFIG.presets = mergedPresets;
+      if (migrated) await writeSupabasePresets(mergedPresets);
+      console.log(`☁️ ${mergedPresets.filter(Boolean).length} presets recuperados de los slots de Supabase`);
+    } else if (localPresets.some(Boolean)) {
+      ALL_CONFIG.presets = localPresets;
+      await writeSupabasePresets(localPresets);
+      console.log(`☁️ ${localPresets.filter(Boolean).length} presets locales migrados a los seis slots de Supabase`);
+    } else {
+      console.log("ℹ️ No hay presets guardados todavía en Supabase");
     }
   } catch (e) {
     console.error("No se pudieron recuperar los presets de Supabase:", e.message);
