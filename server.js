@@ -20,12 +20,12 @@ const lock = require("./lib/lock");
 const PORT = Number(process.env.PORT) || 3000;
 const MASTER_PASSWORD = process.env.MASTER_PASSWORD || "aldeabella2026!";
 const IS_PROD = process.env.NODE_ENV === "production";
-let BAR_NAME = process.env.BAR_NAME || "Mi Bingo";
+let BAR_NAME = process.env.BUSINESS_NAME || process.env.BAR_NAME || "Mi negocio";
 
 const persistedConfig = lock.loadConfig();
 
-if (persistedConfig?.baseConfig?.barName) {
-  BAR_NAME = persistedConfig.baseConfig.barName;
+if (persistedConfig?.baseConfig?.businessName || persistedConfig?.baseConfig?.barName) {
+  BAR_NAME = persistedConfig.baseConfig.businessName || persistedConfig.baseConfig.barName;
 }
 
 const SAVED_SESSION_CODE = persistedConfig?.sessionCode || null;
@@ -601,9 +601,11 @@ function handleMessage(ws, msg, ip) {
       const newName = String(msg.name || "").trim().slice(0, 40);
       if (!newName) { send(ws, { type: "master_error", message: "Nombre vacío" }); return; }
       BAR_NAME = newName;
-      game.config.config.barName = newName;
+      game.config.config.businessName = newName;
+      game.config.config.barName = newName; // Compatibilidad con clientes anteriores
       if (!ALL_CONFIG.baseConfig) ALL_CONFIG.baseConfig = {};
-      ALL_CONFIG.baseConfig.barName = newName;
+      ALL_CONFIG.baseConfig.businessName = newName;
+      ALL_CONFIG.baseConfig.barName = newName; // Compatibilidad con versiones anteriores
       saveLastConfig(); lock.saveConfig(ALL_CONFIG);
       broadcastToMasters({ type: "bar_name_changed", name: BAR_NAME });
       broadcastToPlayers({ type: "bar_name_changed", name: BAR_NAME });
@@ -2023,7 +2025,7 @@ app.get("/qr", async (req, res) => {
 });
 
 app.get("/api/venue-info", (req, res) => {
-  res.json({ barName: BAR_NAME });
+  res.json({ businessName: BAR_NAME, barName: BAR_NAME });
 });
 
 app.post("/close-room", express.json(), (req, res) => {
@@ -2046,7 +2048,7 @@ app.post("/close-room", express.json(), (req, res) => {
 server.listen(PORT, "0.0.0.0", () => {
   console.log("");
   console.log("╔════════════════════════════════════════════╗");
-  console.log(`║       🎱  ${BAR_NAME.toUpperCase()}  🎱            ║`);
+  console.log(`║       ${BAR_NAME.toUpperCase()}            ║`);
   console.log("╠════════════════════════════════════════════╣");
   console.log(`║  🔐  ${IS_PROD ? "HTTP (proxy TLS)" : "HTTPS"}: ${PORT}`);
   console.log(`║  👑  Master:  /master                      ║`);
