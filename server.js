@@ -19,6 +19,7 @@ const lock = require("./lib/lock");
 
 const PORT = Number(process.env.PORT) || 3000;
 const MASTER_PASSWORD = process.env.MASTER_PASSWORD || "aldeabella2026!";
+let storedMasterPasswordHash = null;
 const IS_PROD = process.env.NODE_ENV === "production";
 let BAR_NAME = process.env.BUSINESS_NAME || process.env.BAR_NAME || "Mi negocio";
 
@@ -52,6 +53,58 @@ async function writeSupabaseBarName(name) {
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
   } catch (e) { console.error("No se pudo guardar bar_name en Supabase:", e.message); }
+}
+
+// La contraseña del Master se guarda como hash scrypt en Supabase.
+const crypto = require("crypto");
+function makeMasterPasswordHash(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `scrypt$${salt}$${hash}`;
+}
+function verifyMasterPassword(password) {
+  if (!storedMasterPasswordHash) return String(password) === MASTER_PASSWORD;
+  try {
+    const [algorithm, salt, savedHash] = String(storedMasterPasswordHash).split("$");
+    if (algorithm !== "scrypt" || !salt || !savedHash) return false;
+    const candidate = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(savedHash, "hex");
+    return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
+  } catch (_) { return false; }
+}
+async function readSupabaseMasterPassword() {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return;
+  try {
+    const url = `${SUPABASE_URL}/rest/v1/bingo_config?select=value_json&setting_key=eq.master_password&limit=1`;
+    const response = await fetch(url, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const rows = await response.json();
+    if (!rows.length || rows[0].value_json == null) return;
+    let value = rows[0].value_json;
+    if (typeof value === "string") { try { value = JSON.parse(value); } catch (_) {} }
+    if (typeof value === "string" && value.startsWith("scrypt$")) storedMasterPasswordHash = value;
+  } catch (e) { console.error("No se pudo leer master_password de Supabase:", e.message); }
+}
+async function writeSupabaseMasterPassword(password) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Falta SUPABASE_URL o SUPABASE_ANON_KEY en Render");
+  const hashed = makeMasterPasswordHash(password);
+  const url = `${SUPABASE_URL}/rest/v1/bingo_config?setting_key=eq.master_password`;
+  const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
+  let response = await fetch(url, {
+    method: "PATCH", headers,
+    body: JSON.stringify({ value_json: hashed })
+  });
+  if (!response.ok) throw new Error(`Supabase HTTP ${response.status}: ${await response.text()}`);
+  let rows = await response.json();
+  // Si todavía no existe la fila, la crea en la misma tabla de configuración.
+  if (!Array.isArray(rows) || rows.length === 0) {
+    response = await fetch(`${SUPABASE_URL}/rest/v1/bingo_config`, {
+      method: "POST", headers,
+      body: JSON.stringify({ setting_key: "master_password", section: "Identidad", label: "Contraseña del Master", value_json: hashed, value_type: "string", description: "Contraseña de acceso al Master", editable_in_config: false })
+    });
+    if (!response.ok) throw new Error(`Supabase HTTP ${response.status}: ${await response.text()}`);
+  }
+  storedMasterPasswordHash = hashed;
 }
 
 const persistedConfig = lock.loadConfig();
@@ -626,8 +679,25 @@ ws.on("close", () => {
 // ============================================================
 //   MENSAJES
 // ============================================================
-function handleMessage(ws, msg, ip) {
+async function handleMessage(ws, msg, ip) {
   switch (msg.type) {
+    case "master_change_password": {
+      if (ws.role !== "master") return;
+      const newPassword = String(msg.password || "");
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        send(ws, { type: "master_error", message: "La contraseña debe tener entre 6 y 128 caracteres" });
+        return;
+      }
+      try {
+        await writeSupabaseMasterPassword(newPassword);
+        send(ws, { type: "master_password_changed", message: "Contraseña guardada en Supabase" });
+      } catch (e) {
+        console.error("Error guardando contraseña del Master:", e.message);
+        send(ws, { type: "master_error", message: "No se pudo guardar la contraseña: " + e.message });
+      }
+      break;
+    }
+
     case "master_set_bar_name": {
       if (ws.role !== "master") return;
       const newName = String(msg.name || "").trim().slice(0, 40);
@@ -647,7 +717,7 @@ function handleMessage(ws, msg, ip) {
     }
 
     case "master_login": {
-      if (msg.password !== MASTER_PASSWORD) { send(ws, { type: "master_login_failed" }); return; }
+      if (!verifyMasterPassword(msg.password)) { send(ws, { type: "master_login_failed" }); return; }
       ws.role = "master";
       const masterId = "m_" + Math.random().toString(36).slice(2, 10);
       game.players.push({
@@ -2063,7 +2133,7 @@ app.get("/api/venue-info", (req, res) => {
 
 app.post("/close-room", express.json(), (req, res) => {
   const pwd = req.headers["x-master-password"] || req.body?.password;
-  if (pwd !== MASTER_PASSWORD) { res.status(401).json({ ok: false, error: "unauthorized" }); return; }
+  if (!verifyMasterPassword(pwd)) { res.status(401).json({ ok: false, error: "unauthorized" }); return; }
   if (game.autoDraw.enabled) stopAutoDraw();
   if (game.waitingRoom.countdownTimer) cancelWaitingRoomCountdown("close_room");
   game.players = game.players.filter(p => p.role === "master" || p.role === "display");
@@ -2079,6 +2149,7 @@ app.post("/close-room", express.json(), (req, res) => {
 });
 
 (async () => {
+  await readSupabaseMasterPassword();
   const supabaseBarName = await readSupabaseBarName();
   if (supabaseBarName) {
     BAR_NAME = supabaseBarName;
