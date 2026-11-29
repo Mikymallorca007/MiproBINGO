@@ -1,7 +1,7 @@
 {
-  "name": "aldeabella-bingo",
+  "name": "mipro-bingo",
   "version": "1.0.0",
-  "description": "Bingo multijugador para el bar Aldea Bella",
+  "description": "Bingo multijugador configurable para establecimientos",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
