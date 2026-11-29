@@ -1457,7 +1457,7 @@
 <div class="screen" id="screen-ready-wait">
   <div class="ready-wait-screen">
     <div class="ready-wait-header">
-      <div class="bar-name" data-bar-name>🎱 BINGO</div>
+      <div class="bar-name" data-bar-name></div>
       <button id="btnLeaveFromReadyWait" style="
         background: rgba(198, 40, 40, 0.85);
         color: #fff;
@@ -1499,7 +1499,7 @@
 <div class="screen" id="screen-game">
   <div class="game-header">
     <div>
-      <div class="bar-name" data-bar-name>🎱 BINGO</div>
+      <div class="bar-name" data-bar-name></div>
       <div class="player-name-row">
         <span class="player-name" id="gamePlayerName">—</span>
         <span class="game-stat" id="gameStatTimer" style="display:none;">⏱️ <b id="roundTimer">00:00</b></span>
@@ -1734,9 +1734,9 @@ function updateBarName(name) {
   const loginBarName = $("loginBarName");
   if (loginBarName) loginBarName.textContent = cleanName.toUpperCase();
   document.querySelectorAll("[data-bar-name]").forEach(el => {
-    el.textContent = "🍺 " + cleanName.toUpperCase();
+    el.textContent = cleanName.toUpperCase();
   });
-  document.title = "🎱 " + cleanName + " Bingo";
+  document.title = cleanName + " — Bingo";
 }
 
 try {
